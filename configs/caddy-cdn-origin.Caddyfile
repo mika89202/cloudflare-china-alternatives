@@ -1,0 +1,39 @@
+# ==============================================================================
+# Caddy 2 Origin Config Behind CDN
+# 适用场景：使用 Caddy 作为源站，配合 Cloudflare / Gcore / MAGACDN 回源
+# 请将 trusted_proxies 替换为你的 CDN 服务商实际回源网段
+# ==============================================================================
+
+{
+    servers {
+        # 仅信任 CDN 回源网段传递的 X-Forwarded-For，避免访客伪造 IP
+        trusted_proxies static 198.51.100.0/24 203.0.113.0/24
+        client_ip_headers X-Forwarded-For X-Real-IP
+    }
+}
+
+example.com, www.example.com {
+    encode zstd gzip
+
+    # 静态资源长缓存，提高边缘节点命中率
+    @static {
+        path *.css *.js *.png *.jpg *.jpeg *.webp *.avif *.svg *.ico *.woff2
+    }
+    header @static Cache-Control "public, max-age=2592000, immutable"
+
+    # API 响应禁止 CDN 缓存，防止登录态串号
+    @api {
+        path /api/*
+    }
+    header @api Cache-Control "private, no-store"
+
+    # 反向代理到本地应用服务
+    reverse_proxy 127.0.0.1:8080 {
+        header_up Host {upstream_hostport}
+        header_up X-Real-IP {client_ip}
+        transport http {
+            keepalive 60s
+            keepalive_idle_conns 128
+        }
+    }
+}
